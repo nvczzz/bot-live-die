@@ -1,0 +1,23 @@
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+
+# Runtime data & logs
+data/
+logs/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log
+
+# IDE / debug artifacts
+.vscode/
+response.html
