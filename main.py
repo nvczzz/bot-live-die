@@ -46,6 +46,39 @@ setup_logger()
 logger = logging.getLogger("app.main")
 
 
+async def _handle_health_request(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+) -> None:
+    """Phản hồi HTTP 200 OK để Render Web Service biết bot đang hoạt động."""
+    try:
+        await asyncio.wait_for(reader.read(1024), timeout=5.0)
+        response = (
+            b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            b"Content-Length: 2\r\n"
+            b"Connection: close\r\n"
+            b"\r\n"
+            b"OK"
+        )
+        writer.write(response)
+        await writer.drain()
+    except Exception:
+        pass
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+
+async def start_health_server(port: int) -> asyncio.AbstractServer:
+    """Khởi chạy HTTP healthcheck server nhẹ trên cổng PORT (dùng cho Render Free)."""
+    server = await asyncio.start_server(_handle_health_request, "0.0.0.0", port)
+    logger.info(f"Healthcheck HTTP server đang lắng nghe tại 0.0.0.0:{port}")
+    return server
+
+
 async def main() -> None:
     """
     Hàm khởi động chính của ứng dụng.
@@ -107,7 +140,10 @@ async def main() -> None:
     logger.info("Đăng ký tất cả Telegram Handlers thành công.")
     logger.info("Bot đang kết nối với Telegram API và bắt đầu lắng nghe sự kiện...")
 
-    # 8. Khởi chạy Bot theo cơ chế không gây blocking để đồng hành cùng Scheduler
+    # 8. Khởi chạy HTTP healthcheck server (phục vụ Render Web Service gói Free)
+    health_server = await start_health_server(settings.PORT)
+
+    # 9. Khởi chạy Bot theo cơ chế không gây blocking để đồng hành cùng Scheduler
     async with application:
         await application.initialize()
         await application.start()
@@ -121,7 +157,9 @@ async def main() -> None:
         except (KeyboardInterrupt, asyncio.CancelledError):
             logger.info("Nhận được tín hiệu ngắt, đang tiến hành tắt ứng dụng an toàn...")
         finally:
-            # Tắt scheduler và dừng kết nối bot an toàn
+            # Tắt healthcheck server, scheduler và dừng kết nối bot an toàn
+            health_server.close()
+            await health_server.wait_closed()
             scheduler.shutdown()
             await application.updater.stop()
             await application.stop()
